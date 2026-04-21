@@ -4,13 +4,14 @@ function authMiddleware(req, res, next) {
     const token = req.headers.token;
 
     const decoded = jwt.verify(token, 'secret123');
-    
-    
-    
-    if (decoded.role === "owner") {
-        req.role=decoded.role;
-        req.id=decoded.id;
-        next()
+
+
+    if (decoded) {
+        if (decoded.role === "owner") {
+            req.role = decoded.role;
+            req.id = decoded.id;
+            next()
+        }
     }
     else {
         return res.status(401).json({
@@ -20,8 +21,14 @@ function authMiddleware(req, res, next) {
         })
     }
 
+
 }
 
-module.exports={
+
+
+
+
+
+module.exports = {
     authMiddleware
 }
