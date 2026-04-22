@@ -7,11 +7,11 @@ function authMiddleware(req, res, next) {
 
 
     if (decoded) {
-        if (decoded.role === "owner") {
-            req.role = decoded.role;
-            req.id = decoded.id;
-            next()
-        }
+       
+        req.role = decoded.role;
+        req.id = decoded.id;
+        next()
+        
     }
     else {
         return res.status(401).json({
