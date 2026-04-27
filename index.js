@@ -72,7 +72,7 @@ app.post('/api/auth/signup', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
     const LoginSchema = z.object({
         email: z.email(),
-        password: z.string().min(8).max(10)
+        password: z.string()
     })
     const data = LoginSchema.safeParse(req.body);
 
@@ -161,7 +161,7 @@ app.post('/api/hotels', authMiddleware, async (req, res) => {
         })
 
     }
-    else if (role.lower() === "owner") {
+    else if (role.toLowerCase() === "owner") {
         const response = await pool.query(`INSERT INTO hotels (owner_id,name,description,city,country,amenities)
    VALUES ($1, $2, $3, $4, $5,$6) RETURNING *`,
 
@@ -179,27 +179,27 @@ app.post('/api/hotels', authMiddleware, async (req, res) => {
             "data": null,
             "error": "FORBIDDEN"
         })
-            
-        }
+
     }
+}
 )
 
 
 app.post('/api/hotels/:hotelId/rooms', authMiddleware, async (req, res) => {
-    const role=req.role;
+    const role = req.role;
 
     const RoomSchema = z.object({
         roomNumber: z.string(),
         roomType: z.string(),
         pricePerNight: z.number(),
         maxOccupancy: z.number()
-        
+
     })
-    
+
     const data = RoomSchema.safeParse(req.body);
     const hotelId = req.params.hotelId;
     const userId = req.id;
-    
+
     if (!data.success) {
         return res.status(400).json({
             "success": false,
@@ -207,44 +207,44 @@ app.post('/api/hotels/:hotelId/rooms', authMiddleware, async (req, res) => {
             "error": "INVALID_REQUEST"
         })
     }
-    
-    if(role.lower()==="owner"){
 
-    const hotelExists = await pool.query(`SELECT * FROM hotels WHERE id=$1`, [hotelId]);
+    if (role.toLowerCase() === "owner") {
 
-    // check whether the hotel exists or not
+        const hotelExists = await pool.query(`SELECT * FROM hotels WHERE id=$1`, [hotelId]);
 
-    if (hotelExists.rows.length > 0) {
+        // check whether the hotel exists or not
 
-        // check whether the user is owner of that hotel or not
+        if (hotelExists.rows.length > 0) {
 
-        if (hotelExists.rows[0].owner_id === userId) {
+            // check whether the user is owner of that hotel or not
 
-            // Check whether the room number already exists for that hotel or not
+            if (hotelExists.rows[0].owner_id === userId) {
 
-            const roomExists = await pool.query(`SELECT * FROM rooms WHERE hotel_id=$1 AND room_number=$2`, [hotelId, data.data.roomNumber]);
+                // Check whether the room number already exists for that hotel or not
 
-            if (roomExists.rows.length > 0) {
-                return res.status(400).json({
-                    "success": false,
-                    "data": null,
-                    "error": "ROOM_ALREADY_EXISTS"
-                })
+                const roomExists = await pool.query(`SELECT * FROM rooms WHERE hotel_id=$1 AND room_number=$2`, [hotelId, data.data.roomNumber]);
+
+                if (roomExists.rows.length > 0) {
+                    return res.status(400).json({
+                        "success": false,
+                        "data": null,
+                        "error": "ROOM_ALREADY_EXISTS"
+                    })
+                }
+                // if not then create a new room for that hotel
+                else {
+                    const response = await pool.query(`INSERT INTO rooms (hotel_id,room_number,room_type,price_per_night,max_occupancy) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [hotelId, data.data.roomNumber, data.data.roomType, data.data.pricePerNight, data.data.maxOccupancy]);
+
+                    return res.status(201).json({
+                        "success": true,
+                        "data": response.rows[0],
+                        "error": null
+                    })
+                }
             }
-            // if not then create a new room for that hotel
-            else {
-                const response = await pool.query(`INSERT INTO rooms (hotel_id,room_number,room_type,price_per_night,max_occupancy) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [hotelId, data.data.roomNumber, data.data.roomType, data.data.pricePerNight, data.data.maxOccupancy]);
 
-                return res.status(201).json({
-                    "success": true,
-                    "data": response.rows[0],
-                    "error": null
-                })
-            }
         }
 
-        }
-     
 
         else {
             return res.status(404).json({
@@ -258,7 +258,7 @@ app.post('/api/hotels/:hotelId/rooms', authMiddleware, async (req, res) => {
 
 })
 
-app.get('/api/hotels', authMiddleware, async(req, res) => {
+app.get('/api/hotels', authMiddleware, async (req, res) => {
 
     const city = req.query.city;
     const country = req.query.country;
@@ -266,15 +266,15 @@ app.get('/api/hotels', authMiddleware, async(req, res) => {
     const maxPrice = req.query.maxPrice;
     const minRating = req.params.minRating;
 
- 
+
 
 
     if (city || country || minPrice || maxPrice || minRating) {
 
-// THIS QUERY  RETURN EXACT CHANGE 
-        const response = await pool.query(`SELECT * FROM hotels WHERE city = $1 OR country = $2 OR rating >= $3`, [city, country,minRating]);
-        
-        
+        // THIS QUERY  RETURN EXACT CHANGE 
+        const response = await pool.query(`SELECT * FROM hotels WHERE city = $1 OR country = $2 OR rating >= $3`, [city, country, minRating]);
+
+
         return res.json({
             "success": true,
             "data": response.rows,
@@ -296,10 +296,10 @@ app.get('/api/hotels', authMiddleware, async(req, res) => {
 
 )
 
-app.get('/api/hotels/:hotelId',authMiddleware,async(req,res)=>{
-    const hotelId=req.params.hotelId;
-   const result = await pool.query(
-    `
+app.get('/api/hotels/:hotelId', authMiddleware, async (req, res) => {
+    const hotelId = req.params.hotelId;
+    const result = await pool.query(
+        `
     SELECT 
         h.id AS hotel_id,
         h.name,
@@ -316,22 +316,198 @@ app.get('/api/hotels/:hotelId',authMiddleware,async(req,res)=>{
     ON h.id = r.hotel_id
     WHERE h.id = $1
     `,
-    [hotelId]
+        [hotelId]
     );
 
     // fix response structure 
-   if(result.rows.length>0){
-    return res.status(200).json({
-        "success":true,
-        "data":result.rows,
-        "error":null
+    if (result.rows.length > 0) {
+        return res.status(200).json({
+            "success": true,
+            "data": result.rows,
+            "error": null
 
-    })
-}
+        })
+    } else {
+        return res.status(404).json({
+            "success": false,
+            "data": null,
+            "error": "HOTEL_NOT_FOUND"
+        })
+    }
 })
 
+app.post('/api/bookings', authMiddleware, async (req, res) => {
+
+   
 
 
+
+    const BookingSchema = z.object({
+        roomId: z.string(),
+        checkInDate: z.string(),
+        checkOutDate: z.string(),
+        guests: z.number().positive()
+
+    })
+
+
+    const data = BookingSchema.safeParse(req.body);
+
+    // Invalid schema check
+
+    if (!data.success) {
+        return res.status(400).json({
+            "success": false,
+            "data": null,
+            "error": "INVALID_REQUEST"
+
+        })
+
+    }
+
+
+    const roomId = data.data.roomId;
+
+    const checkInDate = data.data.checkInDate;
+    const checkOutDate = data.data.checkOutDate;
+    const guests = data.data.guests;
+    const userId = req.id;
+
+
+
+    // checking room exists 
+
+    const result = await pool.query(`SELECT * FROM rooms WHERE id = $1`, [roomId]);
+
+    if (result.rows.length > 0) {
+        const room = result.rows[0]
+        const pricePerNight = room['price_per_night'];
+        const maxOccupancy = room['max_occupancy'];
+
+
+        const today = new Date();
+
+        if (new Date(checkInDate) <= today) {
+            return res.status(400).json({
+                "success": false,
+                "data": null,
+                "error": "INVALID_DATES"
+
+            })
+
+        }
+
+        if (new Date(checkOutDate) <= new Date(checkInDate)) {
+            return res.status(400).json({
+                "success": false,
+                "data": null,
+                "error": "INVALID_DATES"
+
+            })
+
+        }
+
+        //  Guests capacity
+
+        if (maxOccupancy < guests) {
+            return res.status(400).json({
+                "success": false,
+                "data": null,
+                "error": "INVALID_CAPACITY"
+
+            })
+        }
+
+        const hotelDetail = await pool.query(`SELECT 
+                                                h.owner_id,
+                                                h.name,
+                                                o.id,
+                                                o.name
+                                                FROM rooms r
+                                                JOIN hotels h ON r.hotel_id = h.id
+                                                JOIN users o ON h.owner_id = o.id
+                                                WHERE r.id = $1`, [roomId])
+
+
+        // Owner trying to book their own hotel
+
+        if (hotelDetail.rows[0].owner_id === userId) {
+            return res.status(403).json(
+                {
+                    "success": false,
+                    "data": null,
+                    "error": "FORBIDDEN"
+                }
+            )
+        }
+
+        
+        const bookingExists = await pool.query(`SELECT check_in_date,check_out_date,status FROM bookings where room_id=$1`, [roomId]);
+
+        const existingBooking = bookingExists.rows[0];
+
+        const existingCheckIn = new Date(existingBooking.check_in_date);
+        const existingCheckOut = new Date(existingBooking.check_out_date);
+
+
+        // Check for overlap
+        const hasOverlap = (new Date(checkInDate) < existingCheckOut) && (new Date(checkOutDate) > existingCheckIn);
+        
+
+        if (hasOverlap && existingBooking.status === 'confirmed') {
+
+            return res.status(404).json({
+                "success": false,
+                "data": null,
+                "error": "ROOM_NOT_FOUND"
+
+            })
+        }
+
+        const hotelD = hotelDetail.rows[0].id
+        const nights = (new Date(checkOutDate) - new Date(checkInDate)) / (1000 * 60 * 60 * 24);
+        const totalPrice = nights * pricePerNight;
+
+        const response = await pool.query(`INSERT INTO bookings (room_id,user_id,hotel_id,check_in_date,check_out_date,guests,total_price) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *  `, [roomId, userId, hotelD, checkInDate, checkOutDate, guests, totalPrice])
+        return res.status(201).json({
+            "success": true,
+            "data": response.rows[0],
+            "error": null
+        })
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    } else {
+        return res.status(404).json({
+            "success": false,
+            "data": null,
+            "error": "ROOM_NOT_FOUND"
+
+        })
+    }
+
+
+
+})
 
 
 
