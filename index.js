@@ -338,7 +338,7 @@ app.get('/api/hotels/:hotelId', authMiddleware, async (req, res) => {
 
 app.post('/api/bookings', authMiddleware, async (req, res) => {
 
-   
+
 
 
 
@@ -441,7 +441,7 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
             )
         }
 
-        
+
         const bookingExists = await pool.query(`SELECT check_in_date,check_out_date,status FROM bookings where room_id=$1`, [roomId]);
 
         const existingBooking = bookingExists.rows[0];
@@ -452,7 +452,7 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
 
         // Check for overlap
         const hasOverlap = (new Date(checkInDate) < existingCheckOut) && (new Date(checkOutDate) > existingCheckIn);
-        
+
 
         if (hasOverlap && existingBooking.status === 'confirmed') {
 
@@ -475,27 +475,6 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
             "error": null
         })
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     } else {
         return res.status(404).json({
             "success": false,
@@ -508,6 +487,57 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
 
 
 })
+
+
+app.get('/api/bookings', authMiddleware, async (req, res) => {
+
+    const userId = req.id;
+
+    const getBookings = await pool.query(`
+        SELECT 
+        b.id,
+        b.room_id,
+        b.hotel_id,
+        h.name,
+        r.room_number,
+        r.room_type,
+        b.check_in_date,
+        b.check_out_date,
+        b.guests,
+        b.total_price,
+        b.status,
+        b.booking_date
+    FROM bookings b
+    JOIN rooms r ON b.room_id = r.id
+    JOIN hotels h ON b.hotel_id = h.id
+    WHERE b.user_id = $1`, [userId]);
+
+    
+const formatted = getBookings.rows.map(row => ({
+    id: row.id,
+    roomId: row.room_id,
+    hotelId: row.hotel_id,
+    hotelName: row.name,
+    roomNumber: row.room_number,
+    roomType: row.room_type,
+    checkInDate: row.check_in_date,
+    checkOutDate: row.check_out_date,
+    guests: row.guests,
+    totalPrice: row.total_price,
+    status: row.status,
+    bookingDate: row.booking_date
+}));
+
+
+    return res.status(200).json({
+        "success":true,
+        "data":formatted,
+        "error":null
+    })
+
+
+})
+
 
 
 
