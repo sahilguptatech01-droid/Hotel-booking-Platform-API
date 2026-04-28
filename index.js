@@ -584,21 +584,21 @@ app.put('/api/bookings/:bookingId/cancel', authMiddleware, async (req, res) => {
                 )
             }
 
-            else{
+            else {
                 const cancelBooking = await pool.query(`UPDATE bookings set status='cancelled' where id=$1`, [bookingId])
-              
+
                 return res.status(200).json(
                     {
                         "success": true,
                         "data": {
                             "id": bookingId,
                             "status": "cancelled",
-                            "cancelledAt": new Date()   
+                            "cancelledAt": new Date()
                         },
                         "error": null
-                }
-            )
-        }
+                    }
+                )
+            }
 
 
 
@@ -613,7 +613,7 @@ app.put('/api/bookings/:bookingId/cancel', authMiddleware, async (req, res) => {
             )
         }
     }
-    
+
     else {
         return res.status(404).json(
             {
@@ -628,8 +628,78 @@ app.put('/api/bookings/:bookingId/cancel', authMiddleware, async (req, res) => {
 
 })
 
+app.post('/api/reviews', authMiddleware, async (req, res) => {
+    const ReviewSchema = z.object({
+        bookingId: z.string(),
+        rating: z.number().min(1).max(5),
+        comment: z.string().optional()
+    })
+
+    const data = ReviewSchema.safeParse(req.body);
+
+    if (!data.success) {
+        return res.status(400).json({
+            "success": false,
+            "data": null,
+            "error": "INVALID_REQUEST"
+        })
+    }
+
+    const bookingExists = await pool.query(`SELECT * FROM bookings where id=$1`, [data.data.bookingId]);
+
+    if (bookingExists.rows.length > 0) {
+        const booking = bookingExists.rows[0];
+
+        if (booking.user_id !== req.id) {
+            return res.status(403).json({
+                "success": false,
+                "data": null,
+                "error": "FORBIDDEN"
+            })
+        }
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const checkOut = new Date(booking.check_out_date);
+
+        const canReview = checkOut < today && booking.status === 'confirmed';
+
+        if (!canReview) {
+            return res.status(400).json({
+                "success": false,
+                "data": null,
+                "error": "BOOKING_NOT_ELIGIBLE"
+            })
+        }
+
+        const reviewExists = await pool.query(`SELECT * FROM reviews where booking_id=$1`, [data.data.bookingId]);
+        return res.status(200).json({
+            "success": false,
+            "data": null,
+            "error": "ALREADY_REVIEWED"
+        })
+
+        const response = await pool.query(`INSERT INTO reviews (user_id,hotel_id,booking_id,rating,comment) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [req.id, booking.hotel_id, data.data.bookingId, data.data.rating, data.data.comment]);
+
+        return res.status(201).json({
+            "success": true,
+            "data": response.rows[0],
+            "error": null
+        })
 
 
+
+
+
+    } else {
+        return res.status(404).json({
+            "success": false,
+            "data": null,
+            "error": "BOOKING_NOT_FOUND"
+        })
+    }
+
+})
 
 
 
