@@ -339,9 +339,6 @@ app.get('/api/hotels/:hotelId', authMiddleware, async (req, res) => {
 app.post('/api/bookings', authMiddleware, async (req, res) => {
 
 
-
-
-
     const BookingSchema = z.object({
         roomId: z.string(),
         checkInDate: z.string(),
@@ -512,32 +509,124 @@ app.get('/api/bookings', authMiddleware, async (req, res) => {
     JOIN hotels h ON b.hotel_id = h.id
     WHERE b.user_id = $1`, [userId]);
 
-    
-const formatted = getBookings.rows.map(row => ({
-    id: row.id,
-    roomId: row.room_id,
-    hotelId: row.hotel_id,
-    hotelName: row.name,
-    roomNumber: row.room_number,
-    roomType: row.room_type,
-    checkInDate: row.check_in_date,
-    checkOutDate: row.check_out_date,
-    guests: row.guests,
-    totalPrice: row.total_price,
-    status: row.status,
-    bookingDate: row.booking_date
-}));
+
+    const formatted = getBookings.rows.map(row => ({
+        id: row.id,
+        roomId: row.room_id,
+        hotelId: row.hotel_id,
+        hotelName: row.name,
+        roomNumber: row.room_number,
+        roomType: row.room_type,
+        checkInDate: row.check_in_date,
+        checkOutDate: row.check_out_date,
+        guests: row.guests,
+        totalPrice: row.total_price,
+        status: row.status,
+        bookingDate: row.booking_date
+    }));
 
 
     return res.status(200).json({
-        "success":true,
-        "data":formatted,
-        "error":null
+        "success": true,
+        "data": formatted,
+        "error": null
     })
 
 
 })
 
+app.put('/api/bookings/:bookingId/cancel', authMiddleware, async (req, res) => {
+
+
+    const currentUser = req.id;
+    const bookingId = req.params.bookingId;
+
+
+    // Check bookingExists or not
+
+    const bookingExists = await pool.query(`SELECT * FROM bookings where  id = $1`, [bookingId])
+    console.log(bookingExists)
+
+    const bookingData = bookingExists.rows[0]
+
+
+    if (bookingExists.rows.length > 0) {
+        const userId = bookingExists.rows[0].user_id;
+
+        // check booking to belong to user or not
+
+        if (userId === currentUser) {
+
+
+            const now = new Date();
+            const checkIn = new Date(bookingExists.rows[0].check_in_date);
+
+            const hoursUntilCheckIn = (checkIn - now) / (1000 * 60 * 60);
+
+            // Less than 24 hours before check-in
+
+            if (hoursUntilCheckIn < 24) {
+                return res.status(400).json(
+                    {
+                        "success": false,
+                        "data": null,
+                        "error": "CANCELLATION_DEADLINE_PASSED"
+                    }
+                )
+            }
+            if (bookingData.status === 'cancelled') {
+                return res.status(400).json(
+                    {
+                        "success": false,
+                        "data": null,
+                        "error": "ALREADY_CANCELLED"
+                    }
+                )
+            }
+
+            else{
+                const cancelBooking = await pool.query(`UPDATE bookings set status='cancelled' where id=$1`, [bookingId])
+              
+                return res.status(200).json(
+                    {
+                        "success": true,
+                        "data": {
+                            "id": bookingId,
+                            "status": "cancelled",
+                            "cancelledAt": new Date()   
+                        },
+                        "error": null
+                }
+            )
+        }
+
+
+
+
+        } else {
+            return res.json(403).json(
+                {
+                    "success": false,
+                    "data": null,
+                    "error": "FORBIDDEN"
+                }
+            )
+        }
+    }
+    
+    else {
+        return res.status(404).json(
+            {
+                "success": false,
+                "data": null,
+                "error": "BOOKING_NOT_FOUND"
+            }
+        )
+    }
+
+
+
+})
 
 
 
