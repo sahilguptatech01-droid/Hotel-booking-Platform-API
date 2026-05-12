@@ -3,13 +3,17 @@ const app = express();
 
 const z = require('zod');
 
-
 const jwt = require('jsonwebtoken');
 
 const { Pool } = require('pg');
 
+const bcrypt = require('bcrypt');
+
+
+const dotenv = require('dotenv').config()
+
 const pool = new Pool({
-    connectionString: "postgresql://neondb_owner:npg_nE1IalkL4WRx@ep-old-silence-amf7fpw6-pooler.c-5.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    connectionString: process.env.DATABASE_URL
 })
 
 app.use(express.json());
@@ -20,7 +24,7 @@ const { authMiddleware } = require('./middleware')
 const SignupSchema = z.object({
     name: z.string(),
     password: z.string(),
-    role: z.enum(['customer','owner']).default('customer'),
+    role: z.enum(['customer', 'owner']).default('customer'),
     email: z.string().email(),
     phone: z.string().nullish()
 });
@@ -28,18 +32,21 @@ app.post('/api/auth/signup', async (req, res) => {
 
     const paresedData = SignupSchema.safeParse(req.body);
 
-    if(!paresedData.success){
-        return res.status(400).json({       
+    if (!paresedData.success) {
+        return res.status(400).json({
             "success": false,
             "data": null,
             "error": "INVALID_REQUEST"
         })
     }
 
-    const data=paresedData.data;
+    const data = paresedData.data;
+
+    const hashedPassword = await bcrypt.hash(data.password, 10);
+   
 
     const normalizedEmail = data.email.toLowerCase();
-    
+
     const userExists = await pool.query(
         `SELECT * FROM users WHERE email = $1`,
         [normalizedEmail]
@@ -56,16 +63,16 @@ app.post('/api/auth/signup', async (req, res) => {
     const response = await pool.query(
         `INSERT INTO users ( name, email, password, role, phone)
    VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-        [data.name, normalizedEmail, data.password, data.role, data.phone]
+        [data.name, normalizedEmail, hashedPassword, data.role, data.phone]
     );
 
 
-    
+
     if (response) {
         return res.status(201).json({
             "success": true,
             "data": {
-                "id":response.rows[0].id,
+                "id": response.rows[0].id,
                 "name": response.rows[0].name,
                 "email": response.rows[0].email,
                 "role": response.rows[0].role,
@@ -74,7 +81,7 @@ app.post('/api/auth/signup', async (req, res) => {
             "error": null
         })
     }
-    
+
 
 
 })
@@ -84,12 +91,12 @@ app.post('/api/auth/login', async (req, res) => {
         email: z.string().email(),
         password: z.string()
     })
-    const data = LoginSchema.safeParse(req.body);
+    const paresedData = LoginSchema.safeParse(req.body);
 
     // Validating Schema 
-    console.log(data)
 
-    if (!data.success) {
+
+    if (!paresedData.success) {
         return res.status(400).json({
             "success": false,
             "data": null,
@@ -98,50 +105,70 @@ app.post('/api/auth/login', async (req, res) => {
         });
     }
 
+    const data = paresedData.data;
+
+
 
 
 
     //Checking user exist or not
 
-    const result = await pool.query(`SELECT * FROM users WHERE email ILIKE $1 `, [data.data.email]);
+    const result = await pool.query(`SELECT * FROM users WHERE email ILIKE $1 `, [data.email]);
     const user = result.rows[0];
 
 
 
     if (result.rows.length > 0) {
 
-        // creating token
+        const passwordMatch =await bcrypt.compare(data.password, user.password)
+      
 
-        const token = jwt.sign({
-            "email": user.email,
-            "role": user.role,
-            "id": user.id
+        if (passwordMatch) {
 
-        }, "secret123");
 
-        return res.json({
-            "success": true,
-            "data": {
-                "token": token,
-                "user": {
-                    "id": user.id,
-                    "name": user.name,
-                    "email": user.email,
-                    "role": user.role
-                }
-            },
-            "error": null
-        })
+            const token = jwt.sign({
+                "email": user.email,
+                "role": user.role,
+                "id": user.id
+
+
+
+            }, process.env.SECRET_KEY);
+
+            return res.json({
+                "success": true,
+                "data": {
+                    "token": token,
+                    "user": {
+                        "id": user.id,
+                        "name": user.name,
+                        "email": user.email,
+                        "role": user.role
+                    }
+                },
+                "error": null
+            })
+        }
+        else {
+            return res.status(401).json({
+                "success": false,
+                "data": null,
+                "error": "INVALID_CREDENTIALS"
+            })
+        }
+
+    }   else {
+            return res.status(401).json({
+                "success": false,
+                "data": null,
+                "error": "INVALID_CREDENTIALS"
+            })
+        }
     }
-    else {
-        return res.status(401).json({
-            "success": false,
-            "data": null,
-            "error": "INVALID_CREDENTIALS"
-        })
-    }
 
-})
+    // creating token
+
+)
 
 
 // user.role in payload then we can do role based authentication and authorization
