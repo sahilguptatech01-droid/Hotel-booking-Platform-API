@@ -3,6 +3,7 @@ const app = express();
 
 const z = require('zod');
 
+
 const jwt = require('jsonwebtoken');
 
 const { Pool } = require('pg');
@@ -16,23 +17,36 @@ app.use(express.json());
 const { authMiddleware } = require('./middleware')
 
 
+const SignupSchema = z.object({
+    name: z.string(),
+    password: z.string(),
+    role: z.enum(['customer','owner']).default('customer'),
+    email: z.string().email(),
+    phone: z.string().nullish()
+});
 app.post('/api/auth/signup', async (req, res) => {
-    const userSchema = z.object({
-        name: z.string(),
-        password: z.string().min(8).max(10),
-        role: z.string(),
-        email: z.email(),
-        phone: z.string()
-    });
 
-    const data = userSchema.parse(req.body);
+    const paresedData = SignupSchema.safeParse(req.body);
+
+    if(!paresedData.success){
+        return res.status(400).json({       
+            "success": false,
+            "data": null,
+            "error": "INVALID_REQUEST"
+        })
+    }
+
+    const data=paresedData.data;
+
+    const normalizedEmail = data.email.toLowerCase();
+    
     const userExists = await pool.query(
         `SELECT * FROM users WHERE email = $1`,
-        [data.email]
+        [normalizedEmail]
     );
 
     if (userExists.rows.length > 0) {
-        return res.json({
+        return res.status(400).json({
             "success": false,
             "data": null,
             "error": "EMAIL_ALREADY_EXISTS"
@@ -42,14 +56,16 @@ app.post('/api/auth/signup', async (req, res) => {
     const response = await pool.query(
         `INSERT INTO users ( name, email, password, role, phone)
    VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-        [data.name, data.email, data.password, data.role, data.phone]
+        [data.name, normalizedEmail, data.password, data.role, data.phone]
     );
 
-    console.log(response)
+
+    
     if (response) {
-        return res.json({
+        return res.status(201).json({
             "success": true,
             "data": {
+                "id":response.rows[0].id,
                 "name": response.rows[0].name,
                 "email": response.rows[0].email,
                 "role": response.rows[0].role,
@@ -58,20 +74,14 @@ app.post('/api/auth/signup', async (req, res) => {
             "error": null
         })
     }
-    else {
-        res.status(400).json({
-            "success": false,
-            "data": null,
-            "error": "INVALID_REQUEST"
-        })
-    }
+    
 
 
 })
 
 app.post('/api/auth/login', async (req, res) => {
     const LoginSchema = z.object({
-        email: z.email(),
+        email: z.string().email(),
         password: z.string()
     })
     const data = LoginSchema.safeParse(req.body);
@@ -321,7 +331,7 @@ app.get('/api/hotels/:hotelId', authMiddleware, async (req, res) => {
 
     // fix response structure 
     if (result.rows.length > 0) {
-        return res.status(200).json({
+        return res.status(201).json({
             "success": true,
             "data": result.rows,
             "error": null
@@ -526,7 +536,7 @@ app.get('/api/bookings', authMiddleware, async (req, res) => {
     }));
 
 
-    return res.status(200).json({
+    return res.status(201).json({
         "success": true,
         "data": formatted,
         "error": null
@@ -587,7 +597,7 @@ app.put('/api/bookings/:bookingId/cancel', authMiddleware, async (req, res) => {
             else {
                 const cancelBooking = await pool.query(`UPDATE bookings set status='cancelled' where id=$1`, [bookingId])
 
-                return res.status(200).json(
+                return res.status(201).json(
                     {
                         "success": true,
                         "data": {
@@ -673,7 +683,7 @@ app.post('/api/reviews', authMiddleware, async (req, res) => {
         }
 
         const reviewExists = await pool.query(`SELECT * FROM reviews where booking_id=$1`, [data.data.bookingId]);
-        return res.status(200).json({
+        return res.status(201).json({
             "success": false,
             "data": null,
             "error": "ALREADY_REVIEWED"
