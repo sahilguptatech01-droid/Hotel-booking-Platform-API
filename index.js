@@ -43,7 +43,7 @@ app.post('/api/auth/signup', async (req, res) => {
     const data = paresedData.data;
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
-   
+
 
     const normalizedEmail = data.email.toLowerCase();
 
@@ -120,8 +120,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     if (result.rows.length > 0) {
 
-        const passwordMatch =await bcrypt.compare(data.password, user.password)
-      
+        const passwordMatch = await bcrypt.compare(data.password, user.password)
 
         if (passwordMatch) {
 
@@ -157,14 +156,14 @@ app.post('/api/auth/login', async (req, res) => {
             })
         }
 
-    }   else {
-            return res.status(401).json({
-                "success": false,
-                "data": null,
-                "error": "INVALID_CREDENTIALS"
-            })
-        }
+    } else {
+        return res.status(401).json({
+            "success": false,
+            "data": null,
+            "error": "INVALID_CREDENTIALS"
+        })
     }
+}
 
     // creating token
 
@@ -173,53 +172,70 @@ app.post('/api/auth/login', async (req, res) => {
 
 // user.role in payload then we can do role based authentication and authorization
 
+const HotelSchema = z.object({
+
+    name: z.string(),
+    description: z.string(),
+    city: z.string(),
+    country: z.string(),
+    amenities: z.array(z.string()).default([])
+
+})
+
 app.post('/api/hotels', authMiddleware, async (req, res) => {
-    const HotelSchema = z.object({
-
-        name: z.string(),
-        description: z.string(),
-        city: z.string(),
-        country: z.string(),
-        amenities: z.array(z.string()).default([]),
-
-    })
     const role = req.role;
     const id = req.id
 
 
-    const data = HotelSchema.safeParse(req.body);
-    if (!data.success) {
+    const paresedData = HotelSchema.safeParse(req.body);
+
+    if (!paresedData.success) {
         return res.status(400).json({
 
             "success": false,
+
             "data": null,
             "error": "INVALID_REQUEST"
 
         })
 
     }
-    else if (role.toLowerCase() === "owner") {
-        const response = await pool.query(`INSERT INTO hotels (owner_id,name,description,city,country,amenities)
-   VALUES ($1, $2, $3, $4, $5,$6) RETURNING *`,
 
-            [id, data.data.name, data.data.description, data.data.city, data.data.country, JSON.stringify(data.data.amenities)])
+    const data = paresedData.data;
 
-        return res.status(201).json({
-            "success": true,
-            "data": response.rows[0],
-            "error": null
-        })
-    }
-    else {
+    if (role !== "owner") {
         return res.status(403).json({
             "success": false,
             "data": null,
             "error": "FORBIDDEN"
         })
-
     }
-}
-)
+
+    else {
+        const response = await pool.query(`INSERT INTO hotels (owner_id,name,description,city,country,amenities,rating)
+    VALUES ($1, $2, $3, $4, $5,$6,$7 ) RETURNING *`,
+
+            [id, data.name, data.description, data.city, data.country, JSON.stringify(data.amenities, 0)])
+        const hotel = response.rows[0]
+
+        return res.status(201).json({
+            "success": true,
+            "data": {
+                id: hotel.id,
+                name: hotel.name,
+                description: hotel.description,
+                city: hotel.city,
+                country: hotel.country,
+                amenities: hotel.amenities,
+                rating: hotel.rating
+            },
+            "error": null
+        })
+    }
+
+})
+
+
 
 
 app.post('/api/hotels/:hotelId/rooms', authMiddleware, async (req, res) => {
@@ -373,23 +389,22 @@ app.get('/api/hotels/:hotelId', authMiddleware, async (req, res) => {
     }
 })
 
+const BookingSchema = z.object({
+    roomId: z.string(),
+    checkInDate: z.string(),
+    checkOutDate: z.string(),
+    guests: z.number().positive()
+
+})
 app.post('/api/bookings', authMiddleware, async (req, res) => {
 
 
-    const BookingSchema = z.object({
-        roomId: z.string(),
-        checkInDate: z.string(),
-        checkOutDate: z.string(),
-        guests: z.number().positive()
+    const paresedData = BookingSchema.safeParse(req.body);
 
-    })
-
-
-    const data = BookingSchema.safeParse(req.body);
 
     // Invalid schema check
 
-    if (!data.success) {
+    if (!paresedData.success) {
         return res.status(400).json({
             "success": false,
             "data": null,
@@ -398,13 +413,15 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
         })
 
     }
+    const data = paresedData.data
 
+    
 
-    const roomId = data.data.roomId;
+    const roomId = data.roomId;
 
-    const checkInDate = data.data.checkInDate;
-    const checkOutDate = data.data.checkOutDate;
-    const guests = data.data.guests;
+    const checkInDate = data.checkInDate;
+    const checkOutDate = data.checkOutDate;
+    const guests = data.guests;
     const userId = req.id;
 
 
@@ -417,6 +434,7 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
         const room = result.rows[0]
         const pricePerNight = room['price_per_night'];
         const maxOccupancy = room['max_occupancy'];
+    
 
 
         const today = new Date();
@@ -452,18 +470,18 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
             })
         }
 
-        const hotelDetail = await pool.query(`SELECT 
-                                                h.owner_id,
-                                                h.name,
-                                                o.id,
-                                                o.name
-                                                FROM rooms r
-                                                JOIN hotels h ON r.hotel_id = h.id
-                                                JOIN users o ON h.owner_id = o.id
-                                                WHERE r.id = $1`, [roomId])
+        const hotelDetail = await pool.query(`
+    SELECT 
+        h.id as hotel_id,
+        h.owner_id,
+        h.name
+    FROM rooms r
+    JOIN hotels h ON r.hotel_id = h.id
+    WHERE r.id = $1
+`, [roomId]);
+    
 
 
-        // Owner trying to book their own hotel
 
         if (hotelDetail.rows[0].owner_id === userId) {
             return res.status(403).json(
@@ -477,50 +495,61 @@ app.post('/api/bookings', authMiddleware, async (req, res) => {
 
 
         const bookingExists = await pool.query(`SELECT check_in_date,check_out_date,status FROM bookings where room_id=$1`, [roomId]);
-
-        const existingBooking = bookingExists.rows[0];
-
-        const existingCheckIn = new Date(existingBooking.check_in_date);
-        const existingCheckOut = new Date(existingBooking.check_out_date);
-
-
-        // Check for overlap
-        const hasOverlap = (new Date(checkInDate) < existingCheckOut) && (new Date(checkOutDate) > existingCheckIn);
+        
+  
+        if (bookingExists.rows.length > 0) {
+  
+            const existingBooking = bookingExists.rows[0];
+            const existingCheckIn = new Date(existingBooking.check_in_date);
+            const existingCheckOut = new Date(existingBooking.check_out_date);
 
 
-        if (hasOverlap && existingBooking.status === 'confirmed') {
+            // Check for overlap
+            const hasOverlap = (new Date(checkInDate) < existingCheckOut) && (new Date(checkOutDate) > existingCheckIn);
 
-            return res.status(404).json({
+
+            if (hasOverlap && existingBooking.status === 'confirmed') {
+
+                return res.status(400).json({
+                    "success": false,
+                    "data": null,
+                    "error": "ROOM_NOT_AVAILABLE"
+
+                })
+            }
+            
+                    else {
+                        const hotelD = hotelDetail.rows[0].hotel_id;
+                        const nights = (new Date(checkOutDate) - new Date(checkInDate)) / (1000 * 60 * 60 * 24);
+                        const totalPrice = nights * pricePerNight;
+            
+                    
+            
+            
+                        const response = await pool.query(`INSERT INTO bookings (room_id,user_id,hotel_id,check_in_date,check_out_date,guests,total_price) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *  `, [roomId, userId, hotelD, checkInDate, checkOutDate, guests, totalPrice])
+                          
+                        return res.status(201).json({
+                            "success": true,
+                            "data": response.rows[0],
+                            "error": null
+                        })
+                    }
+        }
+    } else {
+        return res.status(404).json({
                 "success": false,
                 "data": null,
                 "error": "ROOM_NOT_FOUND"
-
-            })
-        }
-
-        const hotelD = hotelDetail.rows[0].id
-        const nights = (new Date(checkOutDate) - new Date(checkInDate)) / (1000 * 60 * 60 * 24);
-        const totalPrice = nights * pricePerNight;
-
-        const response = await pool.query(`INSERT INTO bookings (room_id,user_id,hotel_id,check_in_date,check_out_date,guests,total_price) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *  `, [roomId, userId, hotelD, checkInDate, checkOutDate, guests, totalPrice])
-        return res.status(201).json({
-            "success": true,
-            "data": response.rows[0],
-            "error": null
-        })
-
-    } else {
-        return res.status(404).json({
-            "success": false,
-            "data": null,
-            "error": "ROOM_NOT_FOUND"
-
         })
     }
 
 
 
-})
+}
+
+
+
+)
 
 
 app.get('/api/bookings', authMiddleware, async (req, res) => {
@@ -582,8 +611,7 @@ app.put('/api/bookings/:bookingId/cancel', authMiddleware, async (req, res) => {
     // Check bookingExists or not
 
     const bookingExists = await pool.query(`SELECT * FROM bookings where  id = $1`, [bookingId])
-    console.log(bookingExists)
-
+    
     const bookingData = bookingExists.rows[0]
 
 
@@ -737,20 +765,6 @@ app.post('/api/reviews', authMiddleware, async (req, res) => {
     }
 
 })
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

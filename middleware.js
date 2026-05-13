@@ -1,34 +1,42 @@
-const jwt = require('jsonwebtoken');
+const jwt = require("jsonwebtoken");
+require("dotenv").config();
 
 function authMiddleware(req, res, next) {
-    const token = req.headers.token;
+    try {
+        const authHeader =
+            req.headers.authorization || req.headers.token;
 
-    const decoded = jwt.verify(token, 'secret123');
+        if (!authHeader) {
+            return res.status(401).json({
+                success: false,
+                data: null,
+                error: "UNAUTHORIZED"
+            });
+        }
 
+        const token = authHeader.startsWith("Bearer ")
+            ? authHeader.split(" ")[1]
+            : authHeader;
 
-    if (decoded) {
-       
-        req.role = decoded.role;
+        const decoded = jwt.verify(
+            token,
+            process.env.SECRET_KEY
+        );
+
         req.id = decoded.id;
-        next()
-        
-    }
-    else {
+        req.role = decoded.role;
+
+        next();
+
+    } catch (error) {
         return res.status(401).json({
-            "success": false,
-            "data": null,
-            "error": "UNAUTHORIZED"
-        })
+            success: false,
+            data: null,
+            error: "UNAUTHORIZED"
+        });
     }
-
-
 }
-
-
-
-
-
 
 module.exports = {
     authMiddleware
-}
+};
