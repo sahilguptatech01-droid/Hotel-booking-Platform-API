@@ -10,7 +10,7 @@ const { Pool } = require('pg');
 const bcrypt = require('bcrypt');
 
 
-const dotenv = require('dotenv').config()
+require('dotenv').config()
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL
@@ -18,6 +18,12 @@ const pool = new Pool({
 
 app.use(express.json());
 
+
+app.get('/health',(req,res)=>{
+    res.status(200).json({
+        message:"Server is running"
+    })
+})
 const { authMiddleware } = require('./middleware')
 
 
@@ -25,7 +31,7 @@ const SignupSchema = z.object({
     name: z.string(),
     password: z.string(),
     role: z.enum(['customer', 'owner']).default('customer'),
-    email: z.string().email(),
+    email: z.email(),
     phone: z.string().nullish()
 });
 app.post('/api/auth/signup', async (req, res) => {
@@ -88,7 +94,7 @@ app.post('/api/auth/signup', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
     const LoginSchema = z.object({
-        email: z.string().email(),
+        email: z.email(),
         password: z.string()
     })
     const paresedData = LoginSchema.safeParse(req.body);
@@ -738,19 +744,22 @@ app.post('/api/reviews', authMiddleware, async (req, res) => {
         }
 
         const reviewExists = await pool.query(`SELECT * FROM reviews where booking_id=$1`, [data.data.bookingId]);
-        return res.status(201).json({
+         res.status(201).json({
             "success": false,
             "data": null,
             "error": "ALREADY_REVIEWED"
         })
 
-        const response = await pool.query(`INSERT INTO reviews (user_id,hotel_id,booking_id,rating,comment) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [req.id, booking.hotel_id, data.data.bookingId, data.data.rating, data.data.comment]);
+        if(!reviewExists){
 
-        return res.status(201).json({
-            "success": true,
-            "data": response.rows[0],
-            "error": null
-        })
+            const response = await pool.query(`INSERT INTO reviews (user_id,hotel_id,booking_id,rating,comment) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [req.id, booking.hotel_id, data.data.bookingId, data.data.rating, data.data.comment]);
+    
+            return res.status(201).json({
+                "success": true,
+                "data": response.rows[0],
+                "error": null
+            })
+        }
 
 
 
@@ -765,8 +774,6 @@ app.post('/api/reviews', authMiddleware, async (req, res) => {
     }
 
 })
-
-
 
 
 
