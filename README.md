@@ -1,247 +1,140 @@
-# Hotel Booking Platform Backend
+# Hotel Booking Platform API
 
-A backend API for a **Hotel Booking Platform** built using **Node.js**, **Express.js**, **PostgreSQL**, **JWT**, **bcrypt**, and **Zod**.
+Node.js and Express API for hotel owners and customers. It uses PostgreSQL for storage, JWT for authentication, bcrypt for password hashing, and Zod for request validation.
 
-This platform allows:
+## Requirements
 
-- **Hotel Owners** to list hotels and manage rooms
-- **Customers** to search hotels, book rooms, cancel bookings, and leave reviews
+- Node.js 24 or a compatible supported Node.js release
+- PostgreSQL
+- npm
 
----
+## Setup
 
-## 🚀 Tech Stack
+```sh
+npm install
+```
 
-- Node.js  
-- Express.js  
-- PostgreSQL  
-- JWT Authentication  
-- bcrypt  
-- Zod Validation  
+Create a `.env` file in the project root. The server currently requires all three variables at startup:
 
----
+```env
+PORT=3000
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE
+SECRET_KEY=replace-with-a-long-random-secret
+```
 
-## 📌 Features
+Keep `.env` and database credentials out of source control. Use a unique, high-entropy `SECRET_KEY` in each deployed environment. The database must be reachable before API requests that access data can succeed.
 
-### Authentication
-- User Signup  
-- User Login  
-- JWT-based Authentication  
-- Role-based authorization (`customer`, `owner`)  
+## Database setup
 
-### Hotel Management
-- Owners can create hotels  
-- Owners can add rooms  
-- View all hotels  
-- View hotel details with available rooms  
-
-### Booking System
-- Customers can book rooms  
-- Prevents double booking  
-- Only future bookings allowed  
-- Owners cannot book their own hotels  
-- Booking cancellation support  
-
-### Reviews
-- Customers can review hotels after completed stays  
-- Prevent duplicate reviews  
-- Auto update hotel ratings  
-
----
-
-## 👥 User Roles
-
-| Role | Description |
-|------|-------------|
-| `customer` | Can search hotels and book rooms |
-| `owner` | Can create hotels and manage rooms |
-
----
-
-## 📋 Business Rules
-
-1. One hotel can have multiple rooms  
-2. Owners cannot book rooms in their own hotels  
-3. Bookings are allowed only for future dates  
-4. No double booking for overlapping dates  
-5. Customers can cancel bookings only up to 24 hours before check-in  
-6. JWT required for all routes except signup/login  
-
----
-
-# Database Schema
-
-## Users Table
+The application does not currently include migrations. Create the tables before starting the server. The API omits IDs in its `INSERT` statements, so every table's ID column needs a database-generated default. This PostgreSQL schema uses `gen_random_uuid()` and text IDs:
 
 ```sql
 CREATE TABLE users (
-    id VARCHAR(255) PRIMARY KEY,
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
     role VARCHAR(50) NOT NULL CHECK (role IN ('customer', 'owner')),
     phone VARCHAR(20),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-```
 
-## Hotels Table
-
-```sql
 CREATE TABLE hotels (
-    id VARCHAR(255) PRIMARY KEY,
-    owner_id VARCHAR(255) REFERENCES users(id),
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    owner_id TEXT NOT NULL REFERENCES users(id),
     name VARCHAR(255) NOT NULL,
-    description TEXT,
+    description TEXT NOT NULL,
     city VARCHAR(100) NOT NULL,
     country VARCHAR(100) NOT NULL,
-    amenities JSONB DEFAULT '[]',
-    rating DECIMAL(2,1) DEFAULT 0.0,
-    total_reviews INTEGER DEFAULT 0,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    amenities JSONB NOT NULL DEFAULT '[]'::jsonb,
+    rating DECIMAL(2,1) NOT NULL DEFAULT 0.0,
+    total_reviews INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-```
 
-## Rooms Table
-
-```sql
 CREATE TABLE rooms (
-    id VARCHAR(255) PRIMARY KEY,
-    hotel_id VARCHAR(255) REFERENCES hotels(id) ON DELETE CASCADE,
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    hotel_id TEXT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
     room_number VARCHAR(50) NOT NULL,
     room_type VARCHAR(100) NOT NULL,
-    price_per_night DECIMAL(10,2) NOT NULL,
-    max_occupancy INTEGER NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(hotel_id, room_number)
+    price_per_night DECIMAL(10,2) NOT NULL CHECK (price_per_night > 0),
+    max_occupancy INTEGER NOT NULL CHECK (max_occupancy > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (hotel_id, room_number)
 );
-```
 
-## Bookings Table
-
-```sql
 CREATE TABLE bookings (
-    id VARCHAR(255) PRIMARY KEY,
-    user_id VARCHAR(255) REFERENCES users(id),
-    room_id VARCHAR(255) REFERENCES rooms(id),
-    hotel_id VARCHAR(255) REFERENCES hotels(id),
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    room_id TEXT NOT NULL REFERENCES rooms(id),
+    hotel_id TEXT NOT NULL REFERENCES hotels(id),
     check_in_date DATE NOT NULL,
     check_out_date DATE NOT NULL,
-    guests INTEGER NOT NULL,
-    total_price DECIMAL(10,2) NOT NULL,
-    status VARCHAR(50) DEFAULT 'confirmed',
-    booking_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    cancelled_at TIMESTAMP
+    guests INTEGER NOT NULL CHECK (guests > 0),
+    total_price DECIMAL(10,2) NOT NULL CHECK (total_price >= 0),
+    status VARCHAR(50) NOT NULL DEFAULT 'confirmed',
+    booking_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cancelled_at TIMESTAMPTZ,
+    CHECK (check_out_date > check_in_date)
 );
-```
 
-## Reviews Table
-
-```sql
 CREATE TABLE reviews (
-    id VARCHAR(255) PRIMARY KEY,
-    user_id VARCHAR(255) REFERENCES users(id),
-    hotel_id VARCHAR(255) REFERENCES hotels(id),
-    booking_id VARCHAR(255) REFERENCES bookings(id),
-    rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    hotel_id TEXT NOT NULL REFERENCES hotels(id),
+    booking_id TEXT NOT NULL UNIQUE REFERENCES bookings(id),
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
     comment TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX bookings_user_id_idx ON bookings(user_id);
+CREATE INDEX bookings_room_dates_idx ON bookings(room_id, check_in_date, check_out_date);
+CREATE INDEX rooms_hotel_id_idx ON rooms(hotel_id);
 ```
 
----
+The booking endpoint serializes booking attempts by locking the room row and checks for overlapping confirmed bookings. Back up the database and apply schema changes through a migration process before deploying schema updates.
 
-# API Endpoints
+## Run locally
 
-## Auth APIs
-- `POST /api/auth/signup`
-- `POST /api/auth/login`
-
-## Hotel APIs
-- `POST /api/hotels`
-- `GET /api/hotels`
-- `GET /api/hotels/:hotelId`
-
-## Room APIs
-- `POST /api/hotels/:hotelId/rooms`
-
-## Booking APIs
-- `POST /api/bookings`
-- `GET /api/bookings`
-- `PUT /api/bookings/:bookingId/cancel`
-
-## Review APIs
-- `POST /api/reviews`
-
----
-
-# Installation
-
-```bash
-git clone https://github.com/your-username/hotel-booking-platform.git
-cd hotel-booking-platform
-npm install
+```sh
+node index.js
 ```
 
----
+The service listens on `PORT`. `GET /health` is a simple process health endpoint; it does not check database connectivity.
 
-# Environment Variables
+## API routes
 
-Create a `.env` file:
+| Method | Route | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/health` | No | Process health |
+| `POST` | `/api/auth/signup` | No | Create an account |
+| `POST` | `/api/auth/login` | No | Sign in and receive a JWT |
+| `POST` | `/api/hotels` | Owner | Create a hotel |
+| `GET` | `/api/hotels` | No | Search hotels |
+| `GET` | `/api/hotels/:hotelId` | Yes | Get a hotel and its rooms |
+| `POST` | `/api/hotels/:hotelId/rooms` | Owner | Add a room to an owned hotel |
+| `POST` | `/api/bookings` | Yes | Book a room |
+| `GET` | `/api/bookings` | Yes | List the signed-in user's bookings |
+| `PUT` | `/api/bookings/:bookingId/cancel` | Yes | Cancel an owned booking |
+| `POST` | `/api/reviews` | Yes | Review an eligible completed booking |
 
-```env
-PORT=3000
-DATABASE_URL=your_postgresql_connection_string
-SECRET_KEY=your_jwt_secret
+Authenticated routes accept `Authorization: Bearer <JWT_TOKEN>`. Signup accepts `name`, `email`, `password`, optional `role` (`customer` or `owner`), and optional `phone`. Hotel search supports `city`, `country`, and `minRating`. The current `minPrice` and `maxPrice` filters are not production ready: the hotels table has no `price` column, so those filters need to query room prices before use.
+
+Successful responses use `{ "success": true, "data": ..., "error": null }`. Errors use `{ "success": false, "data": null, "error": "ERROR_CODE" }`.
+
+## Docker
+
+Build and run with the same port configured in `PORT`:
+
+```sh
+docker build -t hotel-booking-api .
+docker run --rm -p 3000:3000 \
+  -e PORT=3000 \
+  -e DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/DATABASE' \
+  -e SECRET_KEY='replace-with-a-long-random-secret' \
+  hotel-booking-api
 ```
 
----
-
-# Run Project
-
-```bash
-npm run dev
-```
-
----
-
-# Run Tests
-
-```bash
-bun test
-```
-
----
-
-# Authentication Header
-
-```http
-Authorization: Bearer <JWT_TOKEN>
-```
-
----
-
-# API Response Format
-
-## Success Response
-
-```json
-{
-  "success": true,
-  "data": {},
-  "error": null
-}
-```
-
-## Error Response
-
-```json
-{
-  "success": false,
-  "data": null,
-  "error": "ERROR_CODE"
-}
-```
-
----
-
+The current Dockerfile declares `EXPOSE 80`; update that declaration to match the chosen `PORT` when changing the image configuration. Supply secrets through your deployment platform rather than baking them into the image.
 
